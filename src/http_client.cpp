@@ -319,7 +319,7 @@ bool HTTPScheduleClient::executePostRequest(const String& url, const String& pay
     return false;
 }
 
-bool HTTPScheduleClient::parseScheduleResponse(const String& json, int expectedDays) {
+bool HTTPScheduleClient::parseScheduleResponse(const String& json, int expectedDays, bool clearExisting) {
     // Parse JSON response
     JsonDocument doc;
     DeserializationError error = deserializeJson(doc, json);
@@ -361,8 +361,13 @@ bool HTTPScheduleClient::parseScheduleResponse(const String& json, int expectedD
 
     int totalEvents = 0;
 
-    // Clear existing server schedules (but keep basic schedules)
-    scheduleManager->clearAISchedules();
+    // Clear existing AI schedules only when the caller wants a full replace.
+    // IMPORTANT: multi-day fetch loops call this parser once per day; clearing here would
+    // wipe previously loaded days and can leave the device with an empty schedule if the
+    // last day has no events.
+    if (clearExisting) {
+        scheduleManager->clearAISchedules();
+    }
 
     Serial.println("HTTP Client: Found " + String(data.size()) + " dates in response");
 
@@ -483,7 +488,7 @@ bool HTTPScheduleClient::fetchDailySchedule(const String& date, int8_t zoneId) {
     Serial.println("HTTP Client: Received response (" + String(response.length()) + " bytes)");
 
     // Parse and load into ScheduleManager
-    bool success = parseScheduleResponse(response);
+    bool success = parseScheduleResponse(response, 1, true);
 
     if (success) {
         lastFetchTime = millis();
@@ -972,7 +977,7 @@ bool HTTPScheduleClient::fetchSchedule(int days, int8_t zoneId) {
         Serial.println("    Received (" + String(response.length()) + " bytes)");
 
         // Parse this day's schedule and add to ScheduleManager
-        if (parseScheduleResponse(response, 1)) {
+        if (parseScheduleResponse(response, 1, false)) {
             daysSuccessful++;
             Serial.println("    ✅ Loaded schedules successfully");
 

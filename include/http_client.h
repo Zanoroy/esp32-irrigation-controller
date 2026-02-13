@@ -55,7 +55,7 @@ private:
     String buildCompletionUrl();
     String buildEventStartUrl();
     String buildEventSyncUrl();
-    bool parseScheduleResponse(const String& json, int expectedDays = 1);
+    bool parseScheduleResponse(const String& json, int expectedDays = 1, bool clearExisting = true);
     bool parse5DayScheduleResponse(const String& json);
     bool parseZoneDetailsResponse(const String& json);
     String createCompletionPayload(const EventCompletion& completion);
