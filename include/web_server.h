@@ -68,6 +68,8 @@ private:
 
     // Private methods for handling requests
     static void handleRoot();
+    static void handleAdmin();
+    static void handleReboot();
     static void handleNotFound();
 
     // REST API handlers

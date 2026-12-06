@@ -656,11 +656,34 @@ Retrieve comprehensive system status information in HTML format.
 curl "http://192.168.1.100/api/status"
 ```
 
-**Response:** HTML formatted system information
+**Response:** JSON system status, including `system.uptime_seconds` (seconds since the latest boot). The settings page displays uptime and an approximate boot time.
 
 ---
 
-### 2.5.2 GET DEVICE STATUS
+### 2.5.2 REBOOT DEVICE
+
+Request a controller restart. The device sends the response before rebooting.
+
+**Endpoint:** `POST /api/reboot`
+
+**Example Request:**
+```bash
+curl -X POST "http://192.168.1.100/api/reboot"
+```
+
+**Response:**
+```json
+{
+  "status": "success",
+  "message": "Rebooting device"
+}
+```
+
+This endpoint has no authentication; keep the device web interface on a trusted network.
+
+---
+
+### 2.5.3 GET DEVICE STATUS
 
 Get comprehensive device status in JSON format.
 

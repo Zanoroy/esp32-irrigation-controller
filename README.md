@@ -57,6 +57,8 @@ GET /api/stop-zone?zone=1            # Stop specific zone
 GET /api/status                      # System status and diagnostics
 GET /api/time                        # Current local time
 GET /api/sync-ntp                    # Manual NTP synchronization
+GET  /admin                           # Phone-friendly settings, uptime, and reboot
+POST /api/reboot                      # Reboot the controller
 ```
 
 ### Configuration Parameters

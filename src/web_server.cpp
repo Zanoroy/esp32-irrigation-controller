@@ -29,6 +29,7 @@ const char* getMainHTML() {
            ".start-btn{background:#4CAF50;color:white;}"
            ".stop-btn{background:#f44336;color:white;}"
            ".program-btn{background:#2196F3;color:white;}"
+           ".admin-link{display:block;padding:12px;margin-top:12px;background:#1976D2;color:white;text-align:center;text-decoration:none;border-radius:4px;}"
            "input[type=\"number\"]{padding:8px;margin:5px;border:1px solid #ccc;border-radius:4px;}"
            ".status{font-weight:bold;color:#2196F3;}"
            ".time-display{font-size:18px;color:#333;}"
@@ -42,6 +43,7 @@ const char* getMainHTML() {
            "<div class=\"card\">"
            "<h1>Irrigation Controller</h1>"
            "<div id=\"deviceIdDisplay\" style=\"margin-top:-6px;color:#555;\">Device ID: <span id=\"deviceId\">Loading...</span></div>"
+           "<a class=\"admin-link\" href=\"/admin\">Device settings</a>"
            "<div class=\"status\" style=\"margin-top:6px;margin-bottom:6px\"id=\"status\"><br>System Ready</div>"
            "<div class=\"time-display\" id=\"currentTime\">Loading time...</div>"
            "<button class=\"program-btn\" onclick=\"fetchSchedules()\" style=\"margin-top:10px;width:100%;\">Fetch 5 Day Schedule</button>"
@@ -187,6 +189,117 @@ const char* getMainHTML() {
            "</script></body></html>";
 }
 
+const char* getAdminHTML() {
+    return "<!DOCTYPE html>"
+           "<html><head><title>Device Settings</title>"
+           "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+           "<style>"
+           "*{box-sizing:border-box}"
+           "body{font-family:Arial,sans-serif;margin:0;padding:16px;background:#f0f8ff;color:#222;font-size:16px}"
+           ".container{max-width:720px;margin:0 auto}"
+           ".card{background:#fff;padding:18px;margin:12px 0;border-radius:8px;box-shadow:0 2px 4px rgba(0,0,0,.1)}"
+           "h1{font-size:1.55rem;margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 14px}"
+           ".back{display:inline-block;margin:4px 0 14px;color:#1565c0;text-decoration:none}"
+           ".field{margin:12px 0}.field label{display:block;font-weight:600;margin-bottom:6px}"
+           "input:not([type=checkbox]){width:100%;min-height:46px;padding:10px;border:1px solid #9aa8b2;border-radius:5px;font:inherit}"
+           ".check{display:flex;align-items:center;gap:12px;min-height:46px}.check input{width:22px;height:22px;margin:0}"
+           ".hint{color:#555;font-size:.88rem;margin:5px 0 0;line-height:1.4}"
+           ".uptime{margin:12px 0 0;padding:10px;background:#f2f6fa;border-radius:4px;font-weight:600;line-height:1.4}"
+           "button{width:100%;min-height:50px;border:0;border-radius:5px;background:#1976d2;color:white;font-size:1rem;font-weight:700}"
+           "button.danger{background:#c62828}"
+           "button:disabled{opacity:.6}.notice{padding:12px;border-radius:5px;line-height:1.4}"
+           ".info{background:#e8f4f8}.message{margin-top:12px}.error{background:#ffebee;color:#b71c1c}.success{background:#e8f5e9;color:#1b5e20}"
+           "@media(min-width:560px){body{padding:24px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.wide{grid-column:1/-1}}"
+           "</style></head><body><main class=\"container\">"
+           "<a class=\"back\" href=\"/\">&larr; Back to irrigation controls</a>"
+           "<div class=\"card\"><h1>Device settings</h1>"
+           "<p class=\"hint\">Settings are saved on this device. Restart it after changing the server URL or MQTT settings so the connections use the new values.</p>"
+           "<div id=\"message\" class=\"notice info\" role=\"status\">Loading settings...</div>"
+           "<div id=\"uptime\" class=\"uptime\" role=\"status\">Uptime: Loading...</div></div>"
+           "<form id=\"settingsForm\">"
+           "<fieldset id=\"settings\" disabled style=\"border:0;padding:0;margin:0\">"
+           "<section class=\"card\"><h2>Node-RED / HTTP server</h2><div class=\"fields\">"
+           "<div class=\"field wide\"><label for=\"server_url\">Server URL</label><input id=\"server_url\" type=\"url\" maxlength=\"127\" required placeholder=\"http://server:2880\"></div>"
+           "<div class=\"field\"><label class=\"check\"><input id=\"server_enabled\" type=\"checkbox\"> Enable server communication</label></div>"
+           "<div class=\"field\"><label for=\"device_id\">Device ID</label><input id=\"device_id\" maxlength=\"31\" required></div>"
+           "<div class=\"field\"><label for=\"server_retry_interval\">Retry interval (seconds)</label><input id=\"server_retry_interval\" type=\"number\" min=\"60\" max=\"86400\" required></div>"
+           "<div class=\"field\"><label for=\"server_max_retries\">Maximum retries per day</label><input id=\"server_max_retries\" type=\"number\" min=\"1\" max=\"100\" required></div>"
+           "<div class=\"field\"><label for=\"schedule_fetch_hour\">Daily fetch hour (0-23)</label><input id=\"schedule_fetch_hour\" type=\"number\" min=\"0\" max=\"23\" required></div>"
+           "<div class=\"field\"><label for=\"schedule_fetch_minute\">Daily fetch minute (0-59)</label><input id=\"schedule_fetch_minute\" type=\"number\" min=\"0\" max=\"59\" required></div>"
+           "<div class=\"field\"><label for=\"schedule_fetch_days\">Days to fetch (1-5)</label><input id=\"schedule_fetch_days\" type=\"number\" min=\"1\" max=\"5\" required></div>"
+           "</div></section>"
+           "<section class=\"card\"><h2>MQTT</h2><div class=\"fields\">"
+           "<div class=\"field\"><label class=\"check\"><input id=\"mqtt_enabled\" type=\"checkbox\"> Enable MQTT</label></div>"
+           "<div class=\"field\"><label for=\"mqtt_broker\">Broker hostname or IP</label><input id=\"mqtt_broker\" maxlength=\"63\"></div>"
+           "<div class=\"field\"><label for=\"mqtt_port\">Broker port</label><input id=\"mqtt_port\" type=\"number\" min=\"1\" max=\"65535\" required></div>"
+           "<div class=\"field\"><label for=\"mqtt_username\">Username</label><input id=\"mqtt_username\" maxlength=\"31\" autocomplete=\"username\"></div>"
+           "<div class=\"field\"><label for=\"mqtt_password\">New password</label><input id=\"mqtt_password\" type=\"password\" maxlength=\"63\" autocomplete=\"new-password\"><p class=\"hint\">Leave blank to keep the current password.</p></div>"
+           "<div class=\"field\"><label class=\"check\"><input id=\"clear_mqtt_password\" type=\"checkbox\"> Clear saved MQTT password</label></div>"
+           "<div class=\"field\"><label for=\"mqtt_topic_prefix\">Topic prefix</label><input id=\"mqtt_topic_prefix\" maxlength=\"31\"></div>"
+           "<div class=\"field\"><label for=\"mqtt_keep_alive\">Keep-alive (seconds)</label><input id=\"mqtt_keep_alive\" type=\"number\" min=\"1\" max=\"300\" required></div>"
+           "<div class=\"field\"><label class=\"check\"><input id=\"mqtt_retain\" type=\"checkbox\"> Retain messages</label></div>"
+           "</div></section>"
+           "<section class=\"card\"><h2>Time and NTP</h2><div class=\"fields\">"
+           "<div class=\"field\"><label for=\"timezone\">UTC offset (hours)</label><input id=\"timezone\" type=\"number\" min=\"-12\" max=\"14\" step=\"0.5\" required></div>"
+           "<div class=\"field\"><label class=\"check\"><input id=\"daylight_saving\" type=\"checkbox\"> Daylight saving time</label></div>"
+           "<div class=\"field\"><label for=\"ntp_server1\">NTP server 1</label><input id=\"ntp_server1\" maxlength=\"63\" required></div>"
+           "<div class=\"field\"><label for=\"ntp_server2\">NTP server 2</label><input id=\"ntp_server2\" maxlength=\"63\" required></div>"
+           "<div class=\"field\"><label class=\"check\"><input id=\"auto_ntp\" type=\"checkbox\"> Automatic NTP sync</label></div>"
+           "<div class=\"field\"><label for=\"sync_interval\">NTP sync interval (hours)</label><input id=\"sync_interval\" type=\"number\" min=\"1\" max=\"168\" required></div>"
+           "</div></section>"
+           "<section class=\"card\"><h2>Irrigation safeguards</h2><div class=\"fields\">"
+           "<div class=\"field\"><label class=\"check\"><input id=\"scheduling\" type=\"checkbox\"> Enable scheduling</label></div>"
+           "<div class=\"field\"><label for=\"max_runtime\">Maximum zone run time (minutes)</label><input id=\"max_runtime\" type=\"number\" min=\"1\" max=\"1440\" required></div>"
+           "<div class=\"field\"><label for=\"max_enabled_zones\">Maximum enabled zones</label><input id=\"max_enabled_zones\" type=\"number\" min=\"1\" max=\"16\" required></div>"
+           "<div class=\"field\"><label class=\"check\"><input id=\"pump_safety\" type=\"checkbox\"> Pump safety mode</label></div>"
+           "</div></section>"
+           "<div class=\"card\"><button id=\"saveButton\" type=\"submit\">Save settings</button></div>"
+           "</fieldset></form>"
+           "<div class=\"card\"><button id=\"rebootButton\" class=\"danger\" type=\"button\">Reboot device</button>"
+           "<p class=\"hint\">The device will be temporarily unavailable while it restarts. Active watering may be affected.</p></div>"
+           "</main><script>"
+           "const message=document.getElementById('message');"
+           "function showMessage(text,type){message.textContent=text;message.className='notice message '+type;}"
+           "function formatUptime(totalSeconds){const seconds=Math.floor(totalSeconds);const days=Math.floor(seconds/86400);"
+           "const hours=Math.floor((seconds%86400)/3600);const minutes=Math.floor((seconds%3600)/60);const parts=[];"
+           "if(days)parts.push(days+'d');if(hours||days)parts.push(hours+'h');if(minutes||hours||days)parts.push(minutes+'m');"
+           "if(!parts.length)parts.push((seconds%60)+'s');return parts.join(' ');}"
+           "async function loadUptime(){const uptime=document.getElementById('uptime');try{const response=await fetch('/api/status',{cache:'no-store'});"
+           "if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();const seconds=Number(data.system&&data.system.uptime_seconds);"
+           "if(!Number.isFinite(seconds))throw new Error('Uptime unavailable');const bootTime=new Date(Date.now()-seconds*1000);"
+           "uptime.textContent='Uptime: '+formatUptime(seconds)+' | Approx. last boot (local time): '+bootTime.toLocaleString();"
+           "}catch(error){uptime.textContent='Uptime unavailable: '+error.message;}}"
+           "async function loadSettings(){try{const response=await fetch('/api/config',{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);"
+           "const config=await response.json();"
+           "['server_enabled','mqtt_enabled','mqtt_retain','daylight_saving','auto_ntp','scheduling','pump_safety'].forEach(key=>document.getElementById(key).checked=!!config[key]);"
+           "['server_url','device_id','server_retry_interval','server_max_retries','schedule_fetch_hour','schedule_fetch_minute','schedule_fetch_days','mqtt_broker','mqtt_port','mqtt_username','mqtt_topic_prefix','mqtt_keep_alive','timezone','ntp_server1','ntp_server2','sync_interval','max_runtime','max_enabled_zones'].forEach(key=>document.getElementById(key).value=config[key]===undefined?'':config[key]);"
+           "document.getElementById('settings').disabled=false;showMessage('Settings loaded from the device.','info');"
+           "}catch(error){showMessage('Could not load settings: '+error.message+'. Reload this page to try again.','error');}}"
+           "document.getElementById('settingsForm').addEventListener('submit',async event=>{event.preventDefault();if(!event.currentTarget.reportValidity())return;window.scrollTo({top:0,behavior:'smooth'});"
+           "const value=id=>document.getElementById(id).value;const number=id=>Number(value(id));const checked=id=>document.getElementById(id).checked;"
+           "const config={server_url:value('server_url'),server_enabled:checked('server_enabled'),device_id:value('device_id'),"
+           "server_retry_interval:number('server_retry_interval'),server_max_retries:number('server_max_retries'),schedule_fetch_hour:number('schedule_fetch_hour'),"
+           "schedule_fetch_minute:number('schedule_fetch_minute'),schedule_fetch_days:number('schedule_fetch_days'),mqtt_enabled:checked('mqtt_enabled'),"
+           "mqtt_broker:value('mqtt_broker'),mqtt_port:number('mqtt_port'),mqtt_username:value('mqtt_username'),mqtt_topic_prefix:value('mqtt_topic_prefix'),"
+           "mqtt_keep_alive:number('mqtt_keep_alive'),mqtt_retain:checked('mqtt_retain'),timezone:value('timezone'),daylight_saving:checked('daylight_saving'),"
+           "ntp_server1:value('ntp_server1'),ntp_server2:value('ntp_server2'),auto_ntp:checked('auto_ntp'),sync_interval:number('sync_interval'),"
+           "scheduling:checked('scheduling'),max_runtime:number('max_runtime'),max_enabled_zones:number('max_enabled_zones'),pump_safety:checked('pump_safety')};"
+           "if(checked('clear_mqtt_password'))config.clear_mqtt_password=true;else if(value('mqtt_password'))config.mqtt_password=value('mqtt_password');"
+           "const button=document.getElementById('saveButton');button.disabled=true;showMessage('Saving settings...','info');"
+           "try{const response=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});"
+           "const result=await response.json();if(!response.ok||result.status!=='success')throw new Error(result.message||'HTTP '+response.status);"
+           "document.getElementById('mqtt_password').value='';document.getElementById('clear_mqtt_password').checked=false;"
+           "showMessage('Settings saved. Restart the device after changing the server URL or MQTT settings.','success');"
+           "}catch(error){showMessage('Could not save settings: '+error.message,'error');}finally{button.disabled=false;}});"
+           "document.getElementById('rebootButton').addEventListener('click',async event=>{if(!window.confirm('Reboot the irrigation controller now?'))return;"
+           "window.scrollTo({top:0,behavior:'smooth'});const button=event.currentTarget;button.disabled=true;showMessage('Sending reboot request...','info');"
+           "try{const response=await fetch('/api/reboot',{method:'POST'});const result=await response.json();"
+           "if(!response.ok||result.status!=='success')throw new Error(result.message||'HTTP '+response.status);"
+           "showMessage('Reboot requested. The device will be unavailable briefly.','success');"
+           "}catch(error){showMessage('The connection closed while rebooting. Wait a moment, then reload the page.','info');}});"
+           "loadSettings();loadUptime();setInterval(loadUptime,30000);</script></body></html>";
+}
+
 // Static members
 int HunterWebServer::globalZoneID = 0;
 int HunterWebServer::globalProgramID = 0;
@@ -228,6 +341,7 @@ void HunterWebServer::setZoneLastWatered(uint8_t zone, const String& timestamp) 
 void HunterWebServer::begin() {
     // Main page
     server.on("/", HTTP_GET, handleRoot);
+    server.on("/admin", HTTP_GET, handleAdmin);
 
     // REST API endpoints
     server.on("/api/start-zone", HTTP_GET, handleStartZone);
@@ -239,6 +353,7 @@ void HunterWebServer::begin() {
     server.on("/api/sync-ntp", HTTP_GET, handleSyncNTP);
     server.on("/api/config", HTTP_GET, handleGetConfig);
     server.on("/api/config", HTTP_POST, handleSetConfig);
+    server.on("/api/reboot", HTTP_POST, handleReboot);
 
     // Schedule API endpoints
     server.on("/api/schedules", HTTP_GET, handleGetSchedules);
@@ -299,6 +414,7 @@ void HunterWebServer::begin() {
     Serial.println(BUILD_NUMBER);
     Serial.println("Available endpoints:");
     Serial.println("  GET  /                    - Main irrigation control interface");
+    Serial.println("  GET  /admin               - Device settings page");
     Serial.println("  GET  /api/start-zone      - Start zone (params: zone, time)");
     Serial.println("  GET  /api/stop-zone       - Stop zone (params: zone)");
     Serial.println("  GET  /api/run-program     - Run program (params: program)");
@@ -307,6 +423,7 @@ void HunterWebServer::begin() {
     Serial.println("  GET  /api/sync-ntp        - Sync RTC with NTP time");
     Serial.println("  GET  /api/config          - Get system configuration");
     Serial.println("  POST /api/config          - Set system configuration");
+    Serial.println("  POST /api/reboot          - Reboot the device");
     Serial.println("  POST /api/set-time        - Set current time");
     Serial.println("  GET  /api/schedules       - Get all schedules");
     Serial.println("  POST /api/schedules       - Create new schedule");
@@ -324,6 +441,22 @@ void HunterWebServer::handleRoot() {
         serverInstance->server.send(200, "text/html", getMainHTML());
         Serial.println("Served main irrigation control interface");
     }
+}
+
+void HunterWebServer::handleAdmin() {
+    if (serverInstance) {
+        serverInstance->server.send(200, "text/html", getAdminHTML());
+        Serial.println("Served device settings interface");
+    }
+}
+
+void HunterWebServer::handleReboot() {
+    if (!serverInstance) return;
+
+    serverInstance->server.send(200, "application/json", "{\"status\":\"success\",\"message\":\"Rebooting device\"}");
+    Serial.println("API: Remote reboot requested");
+    delay(1000);
+    ESP.restart();
 }
 
 void HunterWebServer::handleNotFound() {
@@ -875,8 +1008,13 @@ void HunterWebServer::handleSetConfig() {
         configChanged = true;
     }
 
+    String clearMqttPasswordStr = getParam("clear_mqtt_password");
     String mqttPasswordStr = getParam("mqtt_password");
-    if (mqttPasswordStr.length() > 0) {
+    if (clearMqttPasswordStr == "true") {
+        configManager->setMQTTPassword("");
+        response += "- MQTT Password: cleared\n";
+        configChanged = true;
+    } else if (mqttPasswordStr.length() > 0) {
         configManager->setMQTTPassword(mqttPasswordStr);
         response += "- MQTT Password: ***\n";
         configChanged = true;
