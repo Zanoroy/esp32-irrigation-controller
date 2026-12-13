@@ -204,6 +204,15 @@ uint8_t ScheduleManager::addOneTimeSchedule(uint8_t zone, const DateTime& localD
     return schedules[slot].id;
 }
 
+bool ScheduleManager::removeManualOneTimeSchedule(uint8_t id) {
+    uint8_t slot = findScheduleById(id);
+    if (slot >= MAX_SCHEDULES || !schedules[slot].oneTime || schedules[slot].type != BASIC) {
+        return false;
+    }
+
+    return removeSchedule(id);
+}
+
 bool ScheduleManager::removeSchedule(uint8_t id) {
     uint8_t slot = findScheduleById(id);
     if (slot >= MAX_SCHEDULES) {

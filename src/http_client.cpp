@@ -108,7 +108,7 @@ bool HTTPScheduleClient::parseZoneDetailsResponse(const String& json) {
     // Response example:
     // { success:true, device_id:"...", generated_at:"...", count:N, zones:[{zone_id, zone_name, database_zone_id, water_rate_lpm, active}, ...] }
 
-    DynamicJsonDocument doc(4096);
+    JsonDocument doc;
     DeserializationError error = deserializeJson(doc, json);
     if (error) {
         lastError = "Zone details JSON parse failed: " + String(error.c_str());
@@ -214,14 +214,14 @@ bool HTTPScheduleClient::hasZoneDetails(uint8_t zoneId) const {
 }
 
 String HTTPScheduleClient::getZoneDetailsJSON() const {
-    DynamicJsonDocument doc(4096);
+    JsonDocument doc;
     doc["count"] = zoneDetailsCount;
     doc["last_fetch_ms"] = lastZoneDetailsFetchTime;
-    JsonArray zones = doc.createNestedArray("zones");
+    JsonArray zones = doc["zones"].to<JsonArray>();
 
     for (uint8_t i = 1; i <= MAX_ZONE_ID; i++) {
         if (!zoneHasData[i]) continue;
-        JsonObject z = zones.createNestedObject();
+        JsonObject z = zones.add<JsonObject>();
         z["zone_id"] = i;
         z["zone_name"] = zoneNames[i];
         z["database_zone_id"] = zoneDatabaseId[i];

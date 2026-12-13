@@ -163,26 +163,39 @@ const char* getMainHTML() {
            "if(data.status=='success'){document.getElementById('status').textContent='Schedule fetched successfully ('+data.days+' days)';updateScheduleInfo();}else{"
            "document.getElementById('status').textContent='Fetch failed: '+data.message;}}).catch(err=>{"
            "document.getElementById('status').textContent='Fetch error: '+err.message;console.error('Error:',err);});}"
+           "async function deleteOneTimeSchedule(id){if(!window.confirm('Delete this one-time watering task?'))return;"
+           "try{const response=await fetch('/api/schedules?id='+encodeURIComponent(id),{method:'DELETE'});"
+           "const result=await response.json();if(!response.ok||result.status!=='success')throw new Error(result.message||'HTTP '+response.status);"
+           "document.getElementById('status').textContent='One-time watering task deleted';updateScheduleInfo();"
+           "}catch(error){document.getElementById('status').textContent='Could not delete watering task: '+error.message;}}"
            "function updateScheduleInfo(){"
-           "fetch('/api/schedules').then(response=>response.json()).then(data=>{"
+           "Promise.all([fetch('/api/schedules').then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}),"
+           "fetch('/api/status').then(response=>response.ok?response.json():null).catch(()=>null)]).then(([data,status])=>{"
            "if(!data.schedules||data.schedules.length==0){document.getElementById('scheduleInfo').innerHTML='<div style=\"padding:10px;text-align:center;color:#999;\">No schedules found</div>';return;}"
+           "const zoneNames={};const zones=status&&status.zonedetails&&status.zonedetails.zones;"
+           "if(Array.isArray(zones))zones.forEach(zone=>{if(zone&&zone.zone_id)zoneNames[String(zone.zone_id)]=String(zone.zone_name||'').trim();});"
            "let html='<table style=\"width:100%;border-collapse:collapse;font-size:0.9em;\">';"
-           "html+='<thead><tr style=\"background:#2196F3;color:white;\"><th style=\"padding:8px;text-align:left;\">Zone</th><th style=\"padding:8px;text-align:left;\">Time</th><th style=\"padding:8px;text-align:left;\">Duration</th><th style=\"padding:8px;text-align:left;\">Days</th><th style=\"padding:8px;text-align:left;\">Type</th></tr></thead><tbody>';"
+           "html+='<thead><tr style=\"background:#2196F3;color:white;\"><th style=\"padding:8px;text-align:left;\">Zone</th><th style=\"padding:8px;text-align:left;\">Time</th><th style=\"padding:8px;text-align:left;\">Duration</th><th style=\"padding:8px;text-align:left;\">Days</th><th style=\"padding:8px;text-align:left;\">Type</th><th style=\"padding:8px;text-align:left;\">Action</th></tr></thead><tbody>';"
            "data.schedules.forEach(s=>{"
-           "let type=s.one_time?(s.type==='ai'?'AI':'Manual'):(s.type==='ai'?'AI':'Basic');"
+           "let type=s.type==='ai'?'AI':(s.one_time?'Manual':'Basic');"
            "let days='';"
            "const dayMask=Number(s.days===undefined?s.day_mask:s.days)||0;"
-           "if(s.one_time)days='One-time';else{"
-           "if(dayMask&1)days+='Su ';"
-           "if(dayMask&2)days+='Mo ';"
-           "if(dayMask&4)days+='Tu ';"
-           "if(dayMask&8)days+='We ';"
-           "if(dayMask&16)days+='Th ';"
-           "if(dayMask&32)days+='Fr ';"
-           "if(dayMask&64)days+='Sa ';"
+           "if(s.one_time&&s.scheduled_at){const scheduledDate=s.scheduled_at.slice(0,10).split('-').map(Number);"
+           "const dayName=['Sun','Mon','Tues','Wed','Thurs','Fri','Sat'][new Date(Date.UTC(scheduledDate[0],scheduledDate[1]-1,scheduledDate[2])).getUTCDay()];"
+           "days=dayName+' ('+s.scheduled_at.slice(0,10)+')';}else{"
+           "if(dayMask&1)days+='Sun ';"
+           "if(dayMask&2)days+='Mon ';"
+           "if(dayMask&4)days+='Tues ';"
+           "if(dayMask&8)days+='Wed ';"
+           "if(dayMask&16)days+='Thurs ';"
+           "if(dayMask&32)days+='Fri ';"
+           "if(dayMask&64)days+='Sat ';"
            "if(days=='')days='None';}"
-           "let time=s.one_time&&s.scheduled_at?s.scheduled_at:String(s.start_hour).padStart(2,'0')+':'+String(s.start_minute).padStart(2,'0');"
-           "html+='<tr style=\"border-bottom:1px solid #ddd;\"><td style=\"padding:8px;\">'+s.zone+'</td><td style=\"padding:8px;\">'+time+'</td><td style=\"padding:8px;\">'+s.duration+' min</td><td style=\"padding:8px;\">'+days+'</td><td style=\"padding:8px;\">'+type+'</td></tr>';});"
+           "let time=String(s.start_hour).padStart(2,'0')+':'+String(s.start_minute).padStart(2,'0');"
+           "let zoneName=(zoneNames[String(s.zone)]||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');"
+           "let zone=zoneName?zoneName+' (Zone '+s.zone+')':'Zone '+s.zone;"
+           "let action=s.one_time&&s.type==='basic'?'<button type=\"button\" onclick=\"deleteOneTimeSchedule('+s.id+')\" style=\"background:#c62828;color:white;padding:6px 10px;\">Delete</button>':'';"
+           "html+='<tr style=\"border-bottom:1px solid #ddd;\"><td style=\"padding:8px;\">'+zone+'</td><td style=\"padding:8px;\">'+time+'</td><td style=\"padding:8px;\">'+s.duration+' min</td><td style=\"padding:8px;\">'+days+'</td><td style=\"padding:8px;\">'+type+'</td><td style=\"padding:8px;\">'+action+'</td></tr>';});"
            "html+='</tbody></table>';document.getElementById('scheduleInfo').innerHTML=html;}).catch(err=>{"
            "document.getElementById('scheduleInfo').innerHTML='<div style=\"padding:10px;color:red;\">Error loading schedules</div>';console.error('Error:',err);});}"
            "document.addEventListener('DOMContentLoaded',function(){"
@@ -222,7 +235,7 @@ const char* getAdminHTML() {
            "<section class=\"card\"><h2>Add a one-time watering task</h2>"
            "<form id=\"manualScheduleForm\">"
            "<div class=\"field\"><label for=\"manual_zone\">Zone</label><select id=\"manual_zone\" required disabled><option value=\"\">Loading zones...</option></select></div>"
-           "<div class=\"field\"><label for=\"manual_datetime\">Date and time</label><input id=\"manual_datetime\" type=\"datetime-local\" required></div>"
+           "<div class=\"field\"><label for=\"manual_datetime\">Date and time</label><input id=\"manual_datetime\" type=\"datetime-local\" required><p class=\"hint\">Interpreted in the controller's configured local timezone.</p></div>"
            "<div class=\"field\"><label for=\"manual_duration\">Duration (minutes)</label><input id=\"manual_duration\" type=\"number\" min=\"1\" max=\"1440\" value=\"5\" required></div>"
            "<button id=\"addScheduleButton\" type=\"submit\">Add watering task</button>"
            "<div id=\"scheduleMessage\" class=\"notice info message\" role=\"status\">Loading available zones...</div>"
@@ -393,6 +406,7 @@ void HunterWebServer::begin() {
     // Schedule API endpoints
     server.on("/api/schedules", HTTP_GET, handleGetSchedules);
     server.on("/api/schedules", HTTP_POST, handleCreateSchedule);
+    server.on("/api/schedules", HTTP_DELETE, handleDeleteSchedule);
     server.on("/api/schedules/active", HTTP_GET, handleGetActiveZones);
     server.on("/api/schedules/ai", HTTP_POST, handleSetAISchedules);
     server.on("/api/schedules/ai", HTTP_DELETE, handleClearAISchedules);
@@ -462,6 +476,7 @@ void HunterWebServer::begin() {
     Serial.println("  POST /api/set-time        - Set current time");
     Serial.println("  GET  /api/schedules       - Get all schedules");
     Serial.println("  POST /api/schedules       - Create new schedule");
+    Serial.println("  DELETE /api/schedules     - Delete manual one-time schedule (param: id)");
     Serial.println("  GET  /api/schedules/active - Get active zones status");
     Serial.println("  POST /api/schedules/ai    - Set AI schedules from Node-RED");
     Serial.println("  DELETE /api/schedules/ai  - Clear AI schedules");
@@ -1512,9 +1527,41 @@ void HunterWebServer::handleUpdateSchedule() {
 }
 
 void HunterWebServer::handleDeleteSchedule() {
-    // Implementation for deleting individual schedules
-    String jsonError = "{\"status\":\"error\",\"message\":\"Delete schedule endpoint not implemented yet\"}";
-    serverInstance->server.send(501, "application/json", jsonError);
+    if (!serverInstance) return;
+
+    if (!scheduleManager) {
+        serverInstance->server.send(500, "application/json",
+                                    "{\"status\":\"error\",\"message\":\"Schedule manager not available\"}");
+        return;
+    }
+
+    if (!serverInstance->server.hasArg("id")) {
+        serverInstance->server.send(400, "application/json",
+                                    "{\"status\":\"error\",\"message\":\"Schedule id is required\"}");
+        return;
+    }
+
+    String idValue = serverInstance->server.arg("id");
+    bool validId = idValue.length() > 0 && idValue.length() <= 3;
+    for (uint8_t i = 0; validId && i < idValue.length(); i++) {
+        validId = idValue[i] >= '0' && idValue[i] <= '9';
+    }
+
+    int id = validId ? idValue.toInt() : 0;
+    if (id < 1 || id > 255) {
+        serverInstance->server.send(400, "application/json",
+                                    "{\"status\":\"error\",\"message\":\"Invalid schedule id\"}");
+        return;
+    }
+
+    if (!scheduleManager->removeManualOneTimeSchedule(id)) {
+        serverInstance->server.send(404, "application/json",
+                                    "{\"status\":\"error\",\"message\":\"Manual one-time watering task not found\"}");
+        return;
+    }
+
+    serverInstance->server.send(200, "application/json",
+                                "{\"status\":\"success\",\"message\":\"Manual watering task deleted\"}");
 }
 
 // Device status and control handlers for Node-RED interface

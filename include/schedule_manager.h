@@ -104,6 +104,7 @@ public:
     uint8_t addAISchedule(uint8_t zone, uint8_t dayMask, uint8_t hour, uint8_t minute, uint16_t duration, uint32_t expiryTime);
     uint8_t addOneTimeSchedule(uint8_t zone, const DateTime& localDateTime, uint16_t duration,
                                String& errorMessage, bool& hasConflict, ScheduleType type = BASIC);
+    bool removeManualOneTimeSchedule(uint8_t id);
     bool removeSchedule(uint8_t id);
     bool enableSchedule(uint8_t id, bool enabled);
     void clearAISchedules();

@@ -500,6 +500,8 @@ curl -X POST "http://172.17.98.215/api/schedules" \
 
 The device rejects past times and any watering interval that overlaps an existing scheduled event with `409 Conflict`. One-time schedules appear with `one_time: true` and a local `scheduled_at` value in `GET /api/schedules`.
 
+To delete a manually added one-time task, send `DELETE /api/schedules?id=<schedule_id>`. Fetched AI schedules and recurring schedules cannot be deleted through this endpoint.
+
 ---
 
 ### Get Active Zones
