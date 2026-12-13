@@ -432,15 +432,28 @@ bool HTTPScheduleClient::parseScheduleResponse(const String& json, int expectedD
                     continue;
                 }
 
-                // Calculate expiry time (end of day in Unix time)
-                uint32_t expiryTime = 0;  // 0 means expires end of day (handled by ScheduleManager)
+                if (dateStr.length() != 10 || dateStr[4] != '-' || dateStr[7] != '-') {
+                    Serial.println("  Invalid schedule date: " + dateStr);
+                    continue;
+                }
 
-                // Create day mask for today only (will be expanded in Phase 2)
-                uint8_t dayMask = 0x7F;  // All days for now (will be refined later)
+                int year, month, day;
+                if (sscanf(dateStr.c_str(), "%4d-%2d-%2d", &year, &month, &day) != 3) {
+                    Serial.println("  Invalid schedule date: " + dateStr);
+                    continue;
+                }
 
-                // Add to ScheduleManager as AI schedule
-                uint8_t scheduleId = scheduleManager->addAISchedule(
-                    zoneId, dayMask, hour, minute, durationMin, expiryTime
+                DateTime scheduledAt(year, month, day, hour, minute, 0);
+                if (!scheduledAt.isValid() || scheduledAt.year() != year ||
+                    scheduledAt.month() != month || scheduledAt.day() != day) {
+                    Serial.println("  Invalid schedule date: " + dateStr);
+                    continue;
+                }
+
+                String errorMessage;
+                bool hasConflict = false;
+                uint8_t scheduleId = scheduleManager->addOneTimeSchedule(
+                    zoneId, scheduledAt, durationMin, errorMessage, hasConflict, AI
                 );
 
                 if (scheduleId > 0) {
@@ -449,7 +462,8 @@ bool HTTPScheduleClient::parseScheduleResponse(const String& json, int expectedD
                                  " at " + String(hour) + ":" + String(minute) +
                                  " for " + String(durationMin) + " min (" + dateStr + ")");
                 } else {
-                    Serial.println("  Failed to add event for zone " + String(zoneId));
+                    Serial.println("  Failed to add event for zone " + String(zoneId) +
+                                   ": " + errorMessage);
                 }
             }
         }
@@ -498,16 +512,18 @@ bool HTTPScheduleClient::fetchDailySchedule(const String& date, int8_t zoneId) {
 }
 
 bool HTTPScheduleClient::fetchTodaySchedule() {
-    // Get today's date from RTC or system time
-    // Format: YYYY-MM-DD
-    time_t now = time(nullptr);
-    struct tm timeinfo;
-    localtime_r(&now, &timeinfo);
+    if (!configManager) {
+        lastError = "Client not initialized";
+        return false;
+    }
 
-    char dateStr[11];
-    strftime(dateStr, sizeof(dateStr), "%Y-%m-%d", &timeinfo);
+    String localTime = configManager->getLocalTimeString();
+    if (localTime.length() < 19 || localTime[4] != '-' || localTime[7] != '-') {
+        lastError = "Unable to determine current local date from RTC";
+        return false;
+    }
 
-    return fetchDailySchedule(String(dateStr));
+    return fetchDailySchedule(localTime.substring(0, 10));
 }
 
 String HTTPScheduleClient::createCompletionPayload(const EventCompletion& completion) {
@@ -709,15 +725,28 @@ bool HTTPScheduleClient::parse5DayScheduleResponse(const String& json) {
 
                 if (hour > 23 || minute > 59) continue;
 
-                // Add to ScheduleManager (AI schedule with expiry at end of day)
-                uint8_t scheduleId = scheduleManager->addAISchedule(
-                    zoneId, 0x7F, hour, minute, durationMin, 0
+                if (date.length() != 10 || date[4] != '-' || date[7] != '-') continue;
+
+                int year, month, day;
+                if (sscanf(date.c_str(), "%4d-%2d-%2d", &year, &month, &day) != 3) continue;
+
+                DateTime scheduledAt(year, month, day, hour, minute, 0);
+                if (!scheduledAt.isValid() || scheduledAt.year() != year ||
+                    scheduledAt.month() != month || scheduledAt.day() != day) continue;
+
+                String errorMessage;
+                bool hasConflict = false;
+                uint8_t scheduleId = scheduleManager->addOneTimeSchedule(
+                    zoneId, scheduledAt, durationMin, errorMessage, hasConflict, AI
                 );
 
                 if (scheduleId > 0) {
                     totalEvents++;
                     Serial.println("  Added: Zone " + String(zoneId) + " at " +
                                 String(hour) + ":" + String(minute) + " (" + date + ")");
+                } else {
+                    Serial.println("  Failed to add event for zone " + String(zoneId) +
+                                   ": " + errorMessage);
                 }
             }
         }
@@ -943,25 +972,34 @@ bool HTTPScheduleClient::fetchSchedule(int days, int8_t zoneId) {
                    (zoneId > 0 ? " (zone " + String(zoneId) + ")" : " (all zones)"));
     Serial.println("  Server: " + serverUrl);
 
-    // Clear existing AI schedules before loading new ones
-    scheduleManager->clearAISchedules();
+    String localTime = configManager->getLocalTimeString();
+    int year, month, day, hour, minute, second;
+    if (sscanf(localTime.c_str(), "%4d-%2d-%2d %2d:%2d:%2d",
+               &year, &month, &day, &hour, &minute, &second) != 6) {
+        lastError = "Unable to determine current local date from RTC";
+        Serial.println("HTTP Client: " + lastError);
+        return false;
+    }
 
-    // Get current time for calculating dates
-    time_t now = time(nullptr);
-    struct tm timeinfo;
-    localtime_r(&now, &timeinfo);
+    DateTime localNow(year, month, day, hour, minute, second);
+    if (!localNow.isValid()) {
+        lastError = "RTC returned an invalid local date";
+        Serial.println("HTTP Client: " + lastError);
+        return false;
+    }
+
+    // Keep existing fetched events if the RTC cannot supply a valid date.
+    scheduleManager->clearAISchedules();
 
     int totalEventsLoaded = 0;
     int daysSuccessful = 0;
 
     // Fetch schedule for each day
     for (int dayOffset = 0; dayOffset < days; dayOffset++) {
-        // Calculate date for this iteration
-        time_t targetTime = now + (dayOffset * 86400);  // Add days in seconds
-        localtime_r(&targetTime, &timeinfo);
-
+        DateTime targetDate(localNow.unixtime() + static_cast<uint32_t>(dayOffset) * 86400UL);
         char dateStr[11];
-        strftime(dateStr, sizeof(dateStr), "%Y-%m-%d", &timeinfo);
+        snprintf(dateStr, sizeof(dateStr), "%04d-%02d-%02d",
+                 targetDate.year(), targetDate.month(), targetDate.day());
 
         Serial.println("\n  Day " + String(dayOffset + 1) + "/" + String(days) + ": " + String(dateStr));
 

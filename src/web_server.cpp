@@ -169,17 +169,19 @@ const char* getMainHTML() {
            "let html='<table style=\"width:100%;border-collapse:collapse;font-size:0.9em;\">';"
            "html+='<thead><tr style=\"background:#2196F3;color:white;\"><th style=\"padding:8px;text-align:left;\">Zone</th><th style=\"padding:8px;text-align:left;\">Time</th><th style=\"padding:8px;text-align:left;\">Duration</th><th style=\"padding:8px;text-align:left;\">Days</th><th style=\"padding:8px;text-align:left;\">Type</th></tr></thead><tbody>';"
            "data.schedules.forEach(s=>{"
-           "let type=s.type==1?'AI':'Basic';"
+           "let type=s.one_time?(s.type==='ai'?'AI':'Manual'):(s.type==='ai'?'AI':'Basic');"
            "let days='';"
-           "if(s.day_mask&1)days+='Su ';"
-           "if(s.day_mask&2)days+='Mo ';"
-           "if(s.day_mask&4)days+='Tu ';"
-           "if(s.day_mask&8)days+='We ';"
-           "if(s.day_mask&16)days+='Th ';"
-           "if(s.day_mask&32)days+='Fr ';"
-           "if(s.day_mask&64)days+='Sa ';"
-           "if(days=='')days='None';"
-           "let time=String(s.start_hour).padStart(2,'0')+':'+String(s.start_minute).padStart(2,'0');"
+           "const dayMask=Number(s.days===undefined?s.day_mask:s.days)||0;"
+           "if(s.one_time)days='One-time';else{"
+           "if(dayMask&1)days+='Su ';"
+           "if(dayMask&2)days+='Mo ';"
+           "if(dayMask&4)days+='Tu ';"
+           "if(dayMask&8)days+='We ';"
+           "if(dayMask&16)days+='Th ';"
+           "if(dayMask&32)days+='Fr ';"
+           "if(dayMask&64)days+='Sa ';"
+           "if(days=='')days='None';}"
+           "let time=s.one_time&&s.scheduled_at?s.scheduled_at:String(s.start_hour).padStart(2,'0')+':'+String(s.start_minute).padStart(2,'0');"
            "html+='<tr style=\"border-bottom:1px solid #ddd;\"><td style=\"padding:8px;\">'+s.zone+'</td><td style=\"padding:8px;\">'+time+'</td><td style=\"padding:8px;\">'+s.duration+' min</td><td style=\"padding:8px;\">'+days+'</td><td style=\"padding:8px;\">'+type+'</td></tr>';});"
            "html+='</tbody></table>';document.getElementById('scheduleInfo').innerHTML=html;}).catch(err=>{"
            "document.getElementById('scheduleInfo').innerHTML='<div style=\"padding:10px;color:red;\">Error loading schedules</div>';console.error('Error:',err);});}"
@@ -202,6 +204,7 @@ const char* getAdminHTML() {
            ".back{display:inline-block;margin:4px 0 14px;color:#1565c0;text-decoration:none}"
            ".field{margin:12px 0}.field label{display:block;font-weight:600;margin-bottom:6px}"
            "input:not([type=checkbox]){width:100%;min-height:46px;padding:10px;border:1px solid #9aa8b2;border-radius:5px;font:inherit}"
+           "select{width:100%;min-height:46px;padding:10px;border:1px solid #9aa8b2;border-radius:5px;background:white;font:inherit}"
            ".check{display:flex;align-items:center;gap:12px;min-height:46px}.check input{width:22px;height:22px;margin:0}"
            ".hint{color:#555;font-size:.88rem;margin:5px 0 0;line-height:1.4}"
            ".uptime{margin:12px 0 0;padding:10px;background:#f2f6fa;border-radius:4px;font-weight:600;line-height:1.4}"
@@ -216,6 +219,14 @@ const char* getAdminHTML() {
            "<p class=\"hint\">Settings are saved on this device. Restart it after changing the server URL or MQTT settings so the connections use the new values.</p>"
            "<div id=\"message\" class=\"notice info\" role=\"status\">Loading settings...</div>"
            "<div id=\"uptime\" class=\"uptime\" role=\"status\">Uptime: Loading...</div></div>"
+           "<section class=\"card\"><h2>Add a one-time watering task</h2>"
+           "<form id=\"manualScheduleForm\">"
+           "<div class=\"field\"><label for=\"manual_zone\">Zone</label><select id=\"manual_zone\" required disabled><option value=\"\">Loading zones...</option></select></div>"
+           "<div class=\"field\"><label for=\"manual_datetime\">Date and time</label><input id=\"manual_datetime\" type=\"datetime-local\" required></div>"
+           "<div class=\"field\"><label for=\"manual_duration\">Duration (minutes)</label><input id=\"manual_duration\" type=\"number\" min=\"1\" max=\"1440\" value=\"5\" required></div>"
+           "<button id=\"addScheduleButton\" type=\"submit\">Add watering task</button>"
+           "<div id=\"scheduleMessage\" class=\"notice info message\" role=\"status\">Loading available zones...</div>"
+           "</form></section>"
            "<form id=\"settingsForm\">"
            "<fieldset id=\"settings\" disabled style=\"border:0;padding:0;margin:0\">"
            "<section class=\"card\"><h2>Node-RED / HTTP server</h2><div class=\"fields\">"
@@ -264,6 +275,30 @@ const char* getAdminHTML() {
            "const hours=Math.floor((seconds%86400)/3600);const minutes=Math.floor((seconds%3600)/60);const parts=[];"
            "if(days)parts.push(days+'d');if(hours||days)parts.push(hours+'h');if(minutes||hours||days)parts.push(minutes+'m');"
            "if(!parts.length)parts.push((seconds%60)+'s');return parts.join(' ');}"
+           "const scheduleMessage=document.getElementById('scheduleMessage');"
+           "function showScheduleMessage(text,type){scheduleMessage.textContent=text;scheduleMessage.className='notice message '+type;}"
+           "function updateScheduleMinimum(){const now=new Date(Date.now()-new Date().getTimezoneOffset()*60000);"
+           "document.getElementById('manual_datetime').min=now.toISOString().slice(0,16);}"
+           "async function loadManualScheduleZones(){try{const responses=await Promise.all([fetch('/api/status',{cache:'no-store'}),fetch('/api/config',{cache:'no-store'})]);"
+           "for(const response of responses){if(!response.ok)throw new Error('HTTP '+response.status);}"
+           "const status=await responses[0].json();const config=await responses[1].json();"
+           "const names=new Map();const zones=status.zonedetails&&status.zonedetails.zones;"
+           "if(Array.isArray(zones)){zones.forEach(zone=>{if(zone&&zone.zone_id)names.set(Number(zone.zone_id),String(zone.zone_name||'').trim());});}"
+           "const maximum=Math.min(16,Math.max(1,Number(config.max_enabled_zones)||16));const select=document.getElementById('manual_zone');"
+           "select.innerHTML='';for(let zone=1;zone<=maximum;zone++){const option=document.createElement('option');option.value=String(zone);"
+           "const name=names.get(zone);option.textContent=name?name+' (Zone '+zone+')':'Zone '+zone;select.appendChild(option);}"
+           "select.disabled=false;showScheduleMessage('Choose a zone, future date and time, and watering duration.','info');"
+           "}catch(error){showScheduleMessage('Could not load zones: '+error.message,'error');}}"
+           "document.getElementById('manualScheduleForm').addEventListener('submit',async event=>{event.preventDefault();"
+           "const form=event.currentTarget;if(!form.reportValidity())return;const button=document.getElementById('addScheduleButton');button.disabled=true;"
+           "showScheduleMessage('Adding watering task...','info');const params=new URLSearchParams({zone:document.getElementById('manual_zone').value,"
+           "datetime:document.getElementById('manual_datetime').value,duration:document.getElementById('manual_duration').value});"
+           "try{const response=await fetch('/api/schedules',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:params});"
+           "const result=await response.json();if(!response.ok||result.status!=='success')throw new Error(result.message||'HTTP '+response.status);"
+           "form.reset();document.getElementById('manual_duration').value='5';updateScheduleMinimum();"
+           "showScheduleMessage('Watering task added successfully.','success');"
+           "}catch(error){showScheduleMessage('Could not add watering task: '+error.message,'error');}"
+           "finally{button.disabled=false;}});"
            "async function loadUptime(){const uptime=document.getElementById('uptime');try{const response=await fetch('/api/status',{cache:'no-store'});"
            "if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();const seconds=Number(data.system&&data.system.uptime_seconds);"
            "if(!Number.isFinite(seconds))throw new Error('Uptime unavailable');const bootTime=new Date(Date.now()-seconds*1000);"
@@ -297,7 +332,7 @@ const char* getAdminHTML() {
            "if(!response.ok||result.status!=='success')throw new Error(result.message||'HTTP '+response.status);"
            "showMessage('Reboot requested. The device will be unavailable briefly.','success');"
            "}catch(error){showMessage('The connection closed while rebooting. Wait a moment, then reload the page.','info');}});"
-           "loadSettings();loadUptime();setInterval(loadUptime,30000);</script></body></html>";
+           "updateScheduleMinimum();loadManualScheduleZones();loadSettings();loadUptime();setInterval(loadUptime,30000);</script></body></html>";
 }
 
 // Static members
@@ -1317,6 +1352,66 @@ void HunterWebServer::handleCreateSchedule() {
     if (!scheduleManager) {
         String jsonError = "{\"status\":\"error\",\"message\":\"Schedule manager not available\"}";
         serverInstance->server.send(500, "application/json", jsonError);
+        return;
+    }
+
+    if (serverInstance->server.hasArg("datetime")) {
+        if (!serverInstance->server.hasArg("zone") || !serverInstance->server.hasArg("duration")) {
+            serverInstance->server.send(400, "application/json",
+                                        "{\"status\":\"error\",\"message\":\"Zone, date/time, and duration are required\"}");
+            return;
+        }
+
+        String dateTimeValue = serverInstance->server.arg("datetime");
+        bool validFormat = dateTimeValue.length() == 16 &&
+                           dateTimeValue[4] == '-' && dateTimeValue[7] == '-' &&
+                           dateTimeValue[10] == 'T' && dateTimeValue[13] == ':';
+        for (uint8_t i = 0; validFormat && i < dateTimeValue.length(); i++) {
+            if (i == 4 || i == 7 || i == 10 || i == 13) continue;
+            validFormat = dateTimeValue[i] >= '0' && dateTimeValue[i] <= '9';
+        }
+        if (!validFormat) {
+            serverInstance->server.send(400, "application/json",
+                                        "{\"status\":\"error\",\"message\":\"Date/time must use YYYY-MM-DDTHH:MM format\"}");
+            return;
+        }
+
+        int year, month, day, hour, minute;
+        if (sscanf(dateTimeValue.c_str(), "%4d-%2d-%2dT%2d:%2d",
+                   &year, &month, &day, &hour, &minute) != 5) {
+            serverInstance->server.send(400, "application/json",
+                                        "{\"status\":\"error\",\"message\":\"Invalid date/time\"}");
+            return;
+        }
+
+        int zoneValue = serverInstance->server.arg("zone").toInt();
+        int durationValue = serverInstance->server.arg("duration").toInt();
+        DateTime localDateTime(year, month, day, hour, minute, 0);
+        if (zoneValue < 1 || zoneValue > 16 || durationValue < 1 || durationValue > 1440 ||
+            !localDateTime.isValid() || localDateTime.year() != year ||
+            localDateTime.month() != month || localDateTime.day() != day ||
+            localDateTime.hour() != hour || localDateTime.minute() != minute) {
+            serverInstance->server.send(400, "application/json",
+                                        "{\"status\":\"error\",\"message\":\"Invalid zone, date/time, or duration\"}");
+            return;
+        }
+
+        String errorMessage;
+        bool hasConflict = false;
+        uint8_t scheduleId = scheduleManager->addOneTimeSchedule(
+            zoneValue, localDateTime, durationValue, errorMessage, hasConflict);
+        if (scheduleId > 0) {
+            String jsonResponse = "{\"status\":\"success\",\"message\":\"Schedule created\",\"schedule_id\":" +
+                                  String(scheduleId) + "}";
+            serverInstance->server.send(201, "application/json", jsonResponse);
+        } else {
+            JsonDocument errorDocument;
+            errorDocument["status"] = "error";
+            errorDocument["message"] = errorMessage;
+            String jsonError;
+            serializeJson(errorDocument, jsonError);
+            serverInstance->server.send(hasConflict ? 409 : 400, "application/json", jsonError);
+        }
         return;
     }
 

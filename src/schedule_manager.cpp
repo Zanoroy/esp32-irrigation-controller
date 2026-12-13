@@ -61,6 +61,8 @@ uint8_t ScheduleManager::addBasicSchedule(uint8_t zone, uint8_t dayMask, uint8_t
     schedules[slot].type = BASIC;
     schedules[slot].createdTime = getCurrentUnixTime();
     schedules[slot].expiryTime = 0; // Never expires
+    schedules[slot].oneTime = false;
+    schedules[slot].scheduledTime = 0;
 
     scheduleCount++;
     Serial.printf("ScheduleManager: Added basic schedule ID %d for zone %d\n", schedules[slot].id, zone);
@@ -89,10 +91,116 @@ uint8_t ScheduleManager::addAISchedule(uint8_t zone, uint8_t dayMask, uint8_t ho
     schedules[slot].type = AI;
     schedules[slot].createdTime = getCurrentUnixTime();
     schedules[slot].expiryTime = expiryTime;
+    schedules[slot].oneTime = false;
+    schedules[slot].scheduledTime = 0;
 
     scheduleCount++;
     Serial.printf("ScheduleManager: Added AI schedule ID %d for zone %d (expires in %d hours)\n",
                   schedules[slot].id, zone, (expiryTime - getCurrentUnixTime()) / 3600);
+    return schedules[slot].id;
+}
+
+uint8_t ScheduleManager::addOneTimeSchedule(uint8_t zone, const DateTime& localDateTime, uint16_t duration,
+                                            String& errorMessage, bool& hasConflict, ScheduleType type) {
+    hasConflict = false;
+    errorMessage = "";
+
+    if (!configManager || !configManager->isZoneEnabled(zone)) {
+        errorMessage = "The selected zone is not enabled";
+        return 0;
+    }
+    if (!localDateTime.isValid() || duration < 1 || duration > 1440) {
+        errorMessage = "Invalid date, time, or duration";
+        return 0;
+    }
+    if (!rtcModule) {
+        errorMessage = "RTC is not available";
+        return 0;
+    }
+
+    DateTime nowUTC = rtcModule->getCurrentTime();
+    if (!nowUTC.isValid()) {
+        errorMessage = "Current time is not available";
+        return 0;
+    }
+    int offsetSeconds = configManager->getTimezoneOffset() * 1800;
+    if (configManager->isDaylightSaving()) {
+        offsetSeconds += 3600;
+    }
+    DateTime nowLocal(nowUTC.unixtime() + offsetSeconds);
+    if (localDateTime.unixtime() <= nowLocal.unixtime()) {
+        errorMessage = "The selected time must be in the future";
+        return 0;
+    }
+
+    const uint32_t candidateStart = localDateTime.unixtime();
+    const uint32_t candidateEnd = candidateStart + static_cast<uint32_t>(duration) * 60;
+    DateTime targetDay(localDateTime.year(), localDateTime.month(), localDateTime.day(), 0, 0, 0);
+
+    for (uint8_t i = 0; i < MAX_SCHEDULES; i++) {
+        const ScheduleEntry& existing = schedules[i];
+        if (!existing.enabled || existing.id == 0) continue;
+
+        if (existing.oneTime) {
+            uint32_t existingStart = existing.scheduledTime;
+            uint32_t existingEnd = existingStart + static_cast<uint32_t>(existing.duration) * 60;
+            if (candidateStart < existingEnd && existingStart < candidateEnd) {
+                hasConflict = true;
+                errorMessage = "The selected time conflicts with another watering event";
+                return 0;
+            }
+            continue;
+        }
+
+        for (int8_t dayOffset = -1; dayOffset <= 1; dayOffset++) {
+            DateTime occurrenceDay(targetDay.unixtime() + dayOffset * 86400L);
+            uint8_t dayBit = 1 << occurrenceDay.dayOfTheWeek();
+            if (!(existing.dayMask & dayBit)) continue;
+
+            uint32_t existingStart = occurrenceDay.unixtime() +
+                                     existing.startHour * 3600UL + existing.startMinute * 60UL;
+            uint32_t existingEnd = existingStart + static_cast<uint32_t>(existing.duration) * 60;
+            if (candidateStart < existingEnd && existingStart < candidateEnd) {
+                hasConflict = true;
+                errorMessage = "The selected time conflicts with another watering event";
+                return 0;
+            }
+        }
+    }
+
+    for (uint8_t i = 0; i < MAX_ACTIVE_ZONES; i++) {
+        if (activeZones[i].zone == 0 || !activeZones[i].isScheduled) continue;
+        uint32_t remainingMs = getRemainingTime(i);
+        uint32_t activeEnd = nowLocal.unixtime() + (remainingMs + 999) / 1000;
+        if (candidateStart < activeEnd && nowLocal.unixtime() < candidateEnd) {
+            hasConflict = true;
+            errorMessage = "The selected time conflicts with an active scheduled watering event";
+            return 0;
+        }
+    }
+
+    uint8_t slot = findFreeScheduleSlot();
+    if (slot >= MAX_SCHEDULES) {
+        errorMessage = "No schedule slots are available";
+        return 0;
+    }
+
+    schedules[slot].id = nextScheduleId++;
+    schedules[slot].zone = zone;
+    schedules[slot].dayMask = 0;
+    schedules[slot].startHour = localDateTime.hour();
+    schedules[slot].startMinute = localDateTime.minute();
+    schedules[slot].duration = duration;
+    schedules[slot].enabled = true;
+    schedules[slot].type = type;
+    schedules[slot].createdTime = nowUTC.unixtime();
+    schedules[slot].expiryTime = 0;
+    schedules[slot].oneTime = true;
+    schedules[slot].scheduledTime = candidateStart;
+
+    scheduleCount++;
+    Serial.printf("ScheduleManager: Added one-time schedule ID %d for zone %d\n",
+                  schedules[slot].id, zone);
     return schedules[slot].id;
 }
 
@@ -104,6 +212,8 @@ bool ScheduleManager::removeSchedule(uint8_t id) {
 
     schedules[slot].id = 0;
     schedules[slot].enabled = false;
+    schedules[slot].oneTime = false;
+    schedules[slot].scheduledTime = 0;
     scheduleCount--;
 
     Serial.printf("ScheduleManager: Removed schedule ID %d\n", id);
@@ -140,6 +250,11 @@ void ScheduleManager::checkAndExecuteSchedules() {
     for (int i = 0; i < MAX_SCHEDULES; i++) {
         if (!schedules[i].enabled || schedules[i].id == 0) continue;
 
+        if (schedules[i].oneTime && now.unixtime() / 60 > schedules[i].scheduledTime / 60) {
+            removeSchedule(schedules[i].id);
+            continue;
+        }
+
         // Check if it's time to execute this schedule
         if (isTimeMatch(schedules[i], now)) {
             Serial.printf("ScheduleManager: Executing schedule ID %d for zone %d\n",
@@ -162,6 +277,10 @@ void ScheduleManager::checkAndExecuteSchedules() {
                 if (zoneControlCallback) {
                     zoneControlCallback(schedules[i].zone, true, schedules[i].duration, schedules[i].type, schedules[i].id);
                 }
+            }
+
+            if (schedules[i].oneTime) {
+                removeSchedule(schedules[i].id);
             }
         }
     }
@@ -330,7 +449,16 @@ String ScheduleManager::getSchedulesJSON() {
         json += "\"enabled\":" + String(schedules[i].enabled ? "true" : "false") + ",";
         json += "\"type\":\"" + String(schedules[i].type == BASIC ? "basic" : "ai") + "\",";
         json += "\"created\":" + String(schedules[i].createdTime) + ",";
-        json += "\"expires\":" + String(schedules[i].expiryTime);
+        json += "\"expires\":" + String(schedules[i].expiryTime) + ",";
+        json += "\"one_time\":" + String(schedules[i].oneTime ? "true" : "false");
+        if (schedules[i].oneTime) {
+            DateTime scheduledAt(schedules[i].scheduledTime);
+            char dateTime[17];
+            snprintf(dateTime, sizeof(dateTime), "%04d-%02d-%02dT%02d:%02d",
+                     scheduledAt.year(), scheduledAt.month(), scheduledAt.day(),
+                     scheduledAt.hour(), scheduledAt.minute());
+            json += ",\"scheduled_at\":\"" + String(dateTime) + "\"";
+        }
         json += "}";
     }
 
@@ -427,6 +555,10 @@ uint32_t ScheduleManager::getRemainingTime(uint8_t activeIndex) {
 }
 
 bool ScheduleManager::isTimeMatch(const ScheduleEntry& schedule, const DateTime& now) {
+    if (schedule.oneTime) {
+        return now.unixtime() / 60 == schedule.scheduledTime / 60;
+    }
+
     // Check day of week (0=Sunday, 6=Saturday)
     uint8_t dayBit = 1 << now.dayOfTheWeek();
     if (!(schedule.dayMask & dayBit)) {

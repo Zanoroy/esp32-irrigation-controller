@@ -480,6 +480,26 @@ curl -X POST "http://172.17.98.215/api/schedules?zone=4&hour=6&minute=30&duratio
 - Day bitmask: Sunday=1, Monday=2, Tuesday=4, ..., Saturday=64
 - Example: Weekdays only = 2+4+8+16+32 = 62
 
+### Create One-Time Schedule
+
+Use the same endpoint to add a one-time watering task. The date and time are interpreted in the device's configured local time.
+
+**Parameters**:
+- `zone` (integer, required): Enabled zone number (1-16)
+- `datetime` (string, required): Future date/time in `YYYY-MM-DDTHH:MM` format
+- `duration` (integer, required): Duration in minutes (1-1440)
+
+**Example Request**:
+```bash
+curl -X POST "http://172.17.98.215/api/schedules" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "zone=4" \
+  --data-urlencode "datetime=2026-12-20T06:30" \
+  --data-urlencode "duration=20"
+```
+
+The device rejects past times and any watering interval that overlaps an existing scheduled event with `409 Conflict`. One-time schedules appear with `one_time: true` and a local `scheduled_at` value in `GET /api/schedules`.
+
 ---
 
 ### Get Active Zones

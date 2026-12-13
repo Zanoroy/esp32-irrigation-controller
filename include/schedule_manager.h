@@ -36,6 +36,8 @@ struct ScheduleEntry {
     ScheduleType type;      // BASIC or AI schedule
     uint32_t createdTime;   // Unix timestamp when created
     uint32_t expiryTime;    // Unix timestamp when AI schedule expires (0 = never)
+    bool oneTime;           // True for a date-specific schedule
+    uint32_t scheduledTime; // Local date/time represented as a Unix timestamp
 };
 
 // Active zone tracking
@@ -100,6 +102,8 @@ public:
     // Schedule management
     uint8_t addBasicSchedule(uint8_t zone, uint8_t dayMask, uint8_t hour, uint8_t minute, uint16_t duration);
     uint8_t addAISchedule(uint8_t zone, uint8_t dayMask, uint8_t hour, uint8_t minute, uint16_t duration, uint32_t expiryTime);
+    uint8_t addOneTimeSchedule(uint8_t zone, const DateTime& localDateTime, uint16_t duration,
+                               String& errorMessage, bool& hasConflict, ScheduleType type = BASIC);
     bool removeSchedule(uint8_t id);
     bool enableSchedule(uint8_t id, bool enabled);
     void clearAISchedules();
